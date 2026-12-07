@@ -27,6 +27,8 @@ def test_queued_job_can_be_cancelled(client: TestClient) -> None:
 def test_preferences_are_persisted_without_secrets(client: TestClient) -> None:
     defaults = client.get("/api/settings")
     assert defaults.status_code == 200
+    assert defaults.json()["ui_language"] == "zh-CN"
+    assert '<html lang="zh-CN">' in client.get("/settings").text
     assert defaults.json()["confirm_permanent_delete"] is True
     assert defaults.json()["ui_theme"] == "system"
     assert defaults.json()["models_directory"] == str(client.app.state.container.paths.models)
@@ -49,6 +51,7 @@ def test_preferences_are_persisted_without_secrets(client: TestClient) -> None:
 
     loaded = client.get("/api/settings")
     assert loaded.json() == updated.json()
+    assert '<html lang="es">' in client.get("/settings").text
 
     invalid = client.put("/api/settings", json={"ui_theme": "midnight"})
     assert invalid.status_code == 422

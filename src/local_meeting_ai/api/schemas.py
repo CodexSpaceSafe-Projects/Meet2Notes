@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from local_meeting_ai.config import DEFAULT_UI_LANGUAGE
 from local_meeting_ai.domain.enums import JobStatus, JobType, MeetingStatus, SourceType
 
 
@@ -380,7 +381,7 @@ class PreferenceUpdate(BaseModel):
 
 
 class PreferenceResponse(BaseModel):
-    ui_language: str = Field(default="en", pattern=r"^[a-z]{2,3}(?:-[A-Z]{2})?$")
+    ui_language: str = Field(default=DEFAULT_UI_LANGUAGE, pattern=r"^[a-z]{2,3}(?:-[A-Z]{2})?$")
     ui_theme: Literal["system", "light", "dark"] = "system"
     models_directory: str
     active_models_directory: str

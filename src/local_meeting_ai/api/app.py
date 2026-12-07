@@ -19,7 +19,7 @@ from local_meeting_ai.api.live_assistant_routes import router as live_assistant_
 from local_meeting_ai.api.routes import router as api_router
 from local_meeting_ai.api.webhook_routes import router as webhook_router
 from local_meeting_ai.bootstrap import Container, build_container
-from local_meeting_ai.config import AppSettings
+from local_meeting_ai.config import DEFAULT_UI_LANGUAGE, AppSettings
 from local_meeting_ai.domain.errors import (
     CapabilityUnavailableError,
     ConfirmationRequiredError,
@@ -188,7 +188,12 @@ def create_app(
     package_root = Path(__file__).resolve().parents[1]
     static_dir = package_root / "web" / "static"
     template_dir = package_root / "web" / "templates"
-    templates = Jinja2Templates(directory=template_dir)
+
+    def language_context(_: Request) -> dict[str, str]:
+        language = container.preferences.get_all().get("ui_language") or DEFAULT_UI_LANGUAGE
+        return {"ui_language": language}
+
+    templates = Jinja2Templates(directory=template_dir, context_processors=[language_context])
     latest_static_change = max(
         (
             path.stat().st_mtime_ns

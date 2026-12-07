@@ -55,7 +55,7 @@
       (total, item) => total + Number(item.estimatedTokens || 0), 0,
     );
     contextBudget.textContent = tokens
-      ? t("post_assistant.tokens", { count: tokens.toLocaleString() })
+      ? t("post_assistant.tokens", { count: tokens.toLocaleString(Meet2Notes.currentLanguage) })
       : "RAG only";
     contextChips.querySelectorAll("[data-remove-attachment]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -85,7 +85,7 @@
         if (generation !== contextGeneration || !input.isConnected || !input.checked) return;
         tokens = estimatedTokens((detail.segments || []).map((segment) => segment.text).join("\n"));
         input.dataset.estimatedTokens = String(tokens);
-        input.closest("label").querySelector("small").textContent += ` · ${t("post_assistant.tokens", { count: tokens.toLocaleString() })}`;
+        input.closest("label").querySelector("small").textContent += ` · ${t("post_assistant.tokens", { count: tokens.toLocaleString(Meet2Notes.currentLanguage) })}`;
       }
       selectedAttachments.set(key, {
         kind: input.dataset.attachmentKind,
@@ -146,7 +146,7 @@
             data-attachment-id="${item.id}"
             data-attachment-label="${escapeHTML(item.label)}"
             data-estimated-tokens="${item.estimatedTokens}">
-          <span><strong>${escapeHTML(item.label)}</strong><small>${escapeHTML(item.detail)}${item.estimatedTokens ? ` · ${t("post_assistant.tokens", { count: item.estimatedTokens.toLocaleString() })}` : ""}</small></span>
+          <span><strong>${escapeHTML(item.label)}</strong><small>${escapeHTML(item.detail)}${item.estimatedTokens ? ` · ${t("post_assistant.tokens", { count: item.estimatedTokens.toLocaleString(Meet2Notes.currentLanguage) })}` : ""}</small></span>
         </label>`).join("") : `<span>${t("post_assistant.no_documents")}</span>`;
       contextDocuments.querySelectorAll("[data-attachment-key]").forEach((input) => {
         input.addEventListener("change", () => selectAttachment(input));
@@ -177,13 +177,13 @@
     const body = role === "assistant"
       ? renderCitedAnswer(content, citations)
       : escapeHTML(content);
-    article.innerHTML = `<div class="post-meeting-assistant-message-label">${label}</div><div class="post-meeting-assistant-message-body${role === "assistant" ? " assistant-markdown" : ""}">${body}</div>`;
+    article.innerHTML = `<div class="post-meeting-assistant-message-label">${label}</div><div class="post-meeting-assistant-message-body${role === "assistant" ? " assistant-markdown" : ""}" translate="no">${body}</div>`;
     if (sources.length) {
       const details = document.createElement("details");
       details.className = "post-meeting-assistant-sources";
       details.innerHTML = `<summary>${t("post_assistant.sources", { count: sources.length }, sources.length)}</summary><div>${sources.map((source) => `
         <a href="/?meeting=${Number(source.meeting_id)}">
-          <strong>${escapeHTML(source.meeting_title)}</strong>
+          <strong translate="no">${escapeHTML(source.meeting_title)}</strong>
           <small>${escapeHTML(String(source.meeting_date || "").slice(0, 16))} · ${sourceTime(source.start_ms)}</small>
         </a>`).join("")}</div>`;
       article.append(details);
@@ -286,6 +286,7 @@
         const option = document.createElement("option");
         option.value = String(meeting.id);
         option.textContent = meeting.title;
+        option.translate = false;
         meetingSelect.append(option);
       });
       if (defaultMeetingId && [...meetingSelect.options].some((option) => option.value === defaultMeetingId)) {
@@ -349,9 +350,9 @@
       const used = Number(usage.estimated_total_input_tokens || 0);
       const capacity = Number(usage.context_window_tokens || 0);
       contextBudget.textContent = used && usage.automatic_remote_budget
-        ? `~${used.toLocaleString()} tokens · Auto`
+        ? t("assistant.auto_token_budget", { used: used.toLocaleString(Meet2Notes.currentLanguage) })
         : used && capacity
-        ? t("post_assistant.token_budget", { used: used.toLocaleString(), capacity: capacity.toLocaleString() })
+        ? t("post_assistant.token_budget", { used: used.toLocaleString(Meet2Notes.currentLanguage), capacity: capacity.toLocaleString(Meet2Notes.currentLanguage) })
         : contextBudget.textContent;
       setRagState("ready", "Local RAG");
     } catch (error) {

@@ -14,6 +14,8 @@ LOCALES = ROOT / "src" / "local_meeting_ai" / "web" / "static" / "locales"
 SCRIPTS = ROOT / "src" / "local_meeting_ai" / "web" / "static" / "js"
 TEMPLATES = ROOT / "src" / "local_meeting_ai" / "web" / "templates"
 KEY_USE = re.compile(r'(?:Meet2Notes\.)?\bt\("([^"]+)"')
+TEMPLATE_KEY_USE = re.compile(r'\bdata-i18n(?:-[\w-]+)?="([^"]+)"')
+PLACEHOLDER = re.compile(r"\{\w+\}")
 TECHNICAL_LITERALS = {
     ".venv",
     "0%",
@@ -87,6 +89,9 @@ def main() -> int:
     catalogs = load_catalogs()
     source_keys = set(catalogs["en"]) - {"literal"}
     errors: list[str] = []
+    indexed_locales = json.loads((LOCALES / "index.json").read_text(encoding="utf-8"))
+    if set(indexed_locales) != set(catalogs):
+        errors.append("index.json must list every locale catalog exactly once")
 
     for locale, catalog in sorted(catalogs.items()):
         keys = set(catalog) - {"literal"}
@@ -96,6 +101,21 @@ def main() -> int:
             errors.append(f"{locale}: missing keys: {', '.join(missing)}")
         if extra:
             errors.append(f"{locale}: unexpected keys: {', '.join(extra)}")
+        for key in sorted(source_keys & keys):
+            source = catalogs["en"][key]
+            translated = catalog[key]
+            if isinstance(source, str) and isinstance(translated, str):
+                if set(PLACEHOLDER.findall(source)) != set(PLACEHOLDER.findall(translated)):
+                    errors.append(f"{locale}: {key} must preserve its placeholders")
+            elif isinstance(source, dict) and isinstance(translated, dict):
+                if translated.get("other") is None or any(
+                    set(PLACEHOLDER.findall(text))
+                    != set(PLACEHOLDER.findall(source.get(form, source["other"])))
+                    for form, text in translated.items()
+                ):
+                    errors.append(f"{locale}: {key} must preserve its plural placeholders")
+            else:
+                errors.append(f"{locale}: {key} has an invalid translation format")
         if locale != "en":
             missing_literals = sorted(
                 set(catalogs["en"].get("literal", {})) - set(catalog.get("literal", {}))
@@ -109,8 +129,6 @@ def main() -> int:
             errors.append(
                 f"{locale}: immutable UI terms changed: {', '.join(immutable_mismatches)}"
             )
-        if catalog.get("nav.prompt") != "Prompt":
-            errors.append(f"{locale}: nav.prompt must remain Prompt")
 
     used_keys = {
         key
@@ -126,7 +144,11 @@ def main() -> int:
 
     collector = VisibleTemplateLiterals()
     for template in TEMPLATES.glob("*.html"):
-        collector.feed(template.read_text(encoding="utf-8"))
+        source = template.read_text(encoding="utf-8")
+        collector.feed(source)
+        missing_keys = sorted(set(TEMPLATE_KEY_USE.findall(source)) - source_keys)
+        if missing_keys:
+            errors.append(f"{template.name}: missing translation keys: {', '.join(missing_keys)}")
     literals = set(catalogs["en"].get("literal", {}))
     untranslated = sorted(
         value
