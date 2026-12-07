@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { api, toast, applyTheme, escapeHTML, t } = window.Meet2Notes;
+  const { api, toast, applyTheme, escapeHTML, t, translateLiteral: literal } = window.Meet2Notes;
   const $ = (selector) => document.querySelector(selector);
 
   const computeTypes = [
@@ -31,6 +31,8 @@
   };
 
   let latestCapabilities = null;
+  let systemInfo = null;
+  let ragStatus = null;
   let currentComputeType = "auto";
   let defaultModelsDirectory = "";
   let currentModelsDirectory = "";
@@ -173,7 +175,7 @@
     if (providerHelp) {
       providerHelp.textContent = engineId === "diarize"
         ? "This isolated engine supports CPU execution only."
-        : `Available for this engine: ${details.providers.map((item) => item.toUpperCase()).join(", ")}.`;
+        : t("settings.providers_available", { devices: details.providers.map((item) => item.toUpperCase()).join(", ") });
     }
     const basicTitle = $("#diarization-basic-title");
     const basicDescription = $("#diarization-basic-description");
@@ -305,7 +307,7 @@
       appendRagReindexLog(
         `Completed: ${result.indexed_meetings || 0} meetings and ${result.indexed_chunks || 0} chunks rebuilt; ${result.skipped_meetings || 0} skipped.`,
       );
-      toast(`RAG rebuilt: ${result.chunks || 0} chunks across ${result.meetings || 0} meetings.`, "success");
+      toast(t("settings.rag_rebuilt", { chunks: result.chunks || 0, meetings: result.meetings || 0 }), "success");
       refreshRagStatus();
     } else {
       appendRagReindexLog(`ERROR · ${job.error_text || "The indexing job failed."}`);
@@ -421,11 +423,11 @@
     select.replaceChildren();
 
     computeTypes.forEach((type) => {
-      const option = new Option(computeLabels[type] || type, type);
+      const option = new Option(literal(computeLabels[type] || type), type);
       const supportedHere = type === "auto" || type === "default" || supported.has(type);
       option.disabled = !supportedHere;
       if (!supportedHere) {
-        option.textContent += ` · unavailable on ${device.toUpperCase()}`;
+        option.textContent = t("settings.compute_unavailable", { type: option.textContent, device: device.toUpperCase() });
       }
       select.add(option);
     });
@@ -440,7 +442,7 @@
       device === "cuda" ? "float16" : "int8"
     );
     $("#engine-compute-help").textContent =
-      `Recommended on ${device.toUpperCase()}: ${recommended}. Auto validates this at runtime.`;
+      t("settings.compute_recommended", { device: device.toUpperCase(), type: recommended });
   }
 
   function updateRealtimeControls() {
@@ -480,7 +482,7 @@
 
     const loaded = transcription.loaded_models || [];
     const loadedMessage = loaded.length
-      ? `Resident in memory · ${loaded.join(", ")}`
+      ? t("settings.resident_models", { models: loaded.join(", ") })
       : state === "loading" ? "Loading model into memory…" : "No model loaded";
     [$("#engine-loaded-model"), $("#engine-loaded-model-detail")]
       .filter(Boolean)
@@ -494,11 +496,11 @@
     if (cudaOption) {
       cudaOption.disabled = !cudaReady;
       cudaOption.textContent = cudaReady
-        ? `CUDA · ${cudaDevices} NVIDIA GPU${cudaDevices === 1 ? "" : "s"}`
+        ? t("settings.cuda_devices", { count: cudaDevices })
         : "CUDA · no compatible GPU detected";
     }
     $("#engine-device-note").textContent = cudaReady
-      ? `${cudaDevices} CUDA device${cudaDevices === 1 ? "" : "s"} detected; Auto will use CUDA.`
+      ? t("settings.cuda_detected", { count: cudaDevices })
       : "No CUDA device detected; Auto will use the CPU.";
     const cudaRuntime = transcription.cuda_runtime || {};
     const cudaWarning = Boolean(cudaRuntime.message);
@@ -515,9 +517,9 @@
 
     const active = Number(worker.active_requests || 0);
     $("#engine-worker-summary").textContent = worker.last_error
-      ? `Could not prepare the engine · ${worker.last_error}`
+      ? t("settings.worker_error", { worker: literal("Transcription engine"), detail: literal(worker.last_error) })
       : worker.dedicated
-        ? `Dedicated worker · ${worker.dispatcher_threads || 4} dispatcher threads · ${active} active`
+        ? t("settings.transcription_dispatcher", { threads: worker.dispatcher_threads || 4, count: active })
         : "Faster Whisper local runtime";
 
     currentComputeType = $("#fw-compute-type").value || currentComputeType;
@@ -612,10 +614,10 @@
     $("#faster-whisper-device-option").hidden = !isFasterWhisper;
     $("#advanced-transcription-title").textContent = isFasterWhisper
       ? "Advanced Faster Whisper options"
-      : `Advanced ${profile.display_name} options`;
+      : t("settings.model_advanced", { model: literal(profile.display_name) });
     $("#advanced-transcription-subtitle").textContent = isFasterWhisper
       ? "Shared tuning for Faster Whisper profiles"
-      : `${activeTranscriptionPurpose === "live" ? "Live" : "Final"} engine runtime and safe model defaults`;
+      : t("settings.engine_defaults", { purpose: literal(activeTranscriptionPurpose === "live" ? "Live transcription" : "Final transcription") });
     if (isFasterWhisper) return;
 
     const capability = selectedEngineCapability(profile);
@@ -638,7 +640,7 @@
           ? "CUDA PyTorch is not active; the model will use CPU until it is installed."
           : "The model chooses the best local runtime automatically.";
     const [timing, timingNote] = nativeTimingOption(profile);
-    const decoding = `Beam ${profile.beam_size || 1}`;
+    const decoding = t("settings.beam", { count: profile.beam_size || 1 });
     const decodingNote = "The selected profile keeps the engine's recommended decoding settings.";
     const resident = worker.model_resident ? "Resident" : "Load on demand";
     const residentNote = worker.model_resident
@@ -689,7 +691,7 @@
         row.innerHTML = `
           <td class="model-selected${selected ? " active" : ""}" aria-label="${selected ? "Selected" : "Not selected"}">${selected ? "✓" : ""}</td>
           <td>
-            <strong>${escapeHTML(profile.display_name)}</strong>
+            <strong>${escapeHTML(literal(profile.display_name))}</strong>
             <small>${escapeHTML(profile.description)}</small>
             ${profile.compatibility_note ? `<span class="model-requirement">${escapeHTML(profile.compatibility_note)}</span>` : ""}
           </td>
@@ -791,7 +793,7 @@
       const row = document.createElement("tr");
       row.innerHTML = `
         <td class="model-selected${active ? " active" : ""}" aria-label="${active ? "Selected" : "Not selected"}">${active ? "✓" : ""}</td>
-        <td><strong>${escapeHTML(profile.display_name)}</strong><small>${escapeHTML(profile.description || "")}</small>${profile.quantization ? `<span class="model-requirement">${escapeHTML(profile.quantization)}</span>` : ""}</td>
+        <td><strong>${escapeHTML(literal(profile.display_name))}</strong><small>${escapeHTML(profile.description || "")}</small>${profile.quantization ? `<span class="model-requirement">${escapeHTML(profile.quantization)}</span>` : ""}</td>
         <td><span class="model-install-state ${profile.installed ? "installed" : ""}">${profile.external_file ? (profile.installed ? "File ready" : "Choose a file") : managed ? (profile.installed ? "Installed" : "Not installed") : "Not required"}</span><small>${escapeHTML(profile.download_size || "")}</small>${profile.runtime_available ? "" : '<span class="model-runtime-state">Runtime dependency unavailable</span>'}</td>
         <td class="table-actions">
           ${managed && !profile.installed ? `<button class="table-action" type="button" data-summary-action="install" data-profile-id="${escapeHTML(profile.id)}">Install</button>` : ""}
@@ -827,11 +829,8 @@
     if (clear) clear.disabled = !status?.configured;
   }
 
-  function populateLiveAssistant(catalog) {
-    liveAssistantCatalog = catalog || liveAssistantCatalog;
-    const config = liveAssistantCatalog.settings || {};
+  function renderLiveAssistantProfiles(selectedId) {
     const select = $("#live-assistant-profile");
-    if (!select) return;
     select.replaceChildren();
     (liveAssistantCatalog.models || [])
       .filter((profile) => !["custom-gguf", "ollama"].includes(profile.id))
@@ -840,15 +839,26 @@
         const ready = remote
           ? profile.runtime_available !== false
           : Boolean(profile.installed && profile.runtime_available !== false);
-        const suffix = remote ? "" : profile.installed ? " · installed" : " · install in AI Engine";
-        const option = new Option(`${profile.display_name}${suffix}`, profile.id);
-        option.disabled = !ready && profile.id !== config.profile_id;
+        const suffix = remote ? "" : profile.installed ? ` · ${literal("installed")}` : ` ${literal("· install in AI Engine")}`;
+        const option = new Option(`${literal(profile.display_name)}${suffix}`, profile.id);
+        option.disabled = !ready && profile.id !== selectedId;
         select.add(option);
       });
-    if (![...select.options].some((option) => option.value === config.profile_id)) {
-      select.add(new Option(config.profile_id || "Unavailable model", config.profile_id || ""));
+    if (![...select.options].some((option) => option.value === selectedId)) {
+      select.add(new Option(selectedId || "Unavailable model", selectedId));
     }
-    select.value = config.provider === "litellm" ? "litellm-custom" : config.profile_id;
+    select.value = selectedId;
+    const worker = liveAssistantCatalog.capability?.worker || {};
+    $("#live-assistant-worker-summary").textContent = t("settings.assistant_worker", {
+      state: literal(worker.state || "idle"),
+      memory: literal(worker.model_resident ? "model resident" : "no model resident"),
+    });
+  }
+
+  function populateLiveAssistant(catalog) {
+    liveAssistantCatalog = catalog || liveAssistantCatalog;
+    const config = liveAssistantCatalog.settings || {};
+    renderLiveAssistantProfiles(config.provider === "litellm" ? "litellm-custom" : (config.profile_id || ""));
     $("#live-assistant-enabled").checked = Boolean(config.enabled);
     $("#live-assistant-auto-start").checked = config.auto_start ?? true;
     const behaviorMode = config.behavior_mode || "questions";
@@ -874,9 +884,6 @@
     $("#live-assistant-timeout").value = config.request_timeout_seconds ?? 20;
     $("#live-assistant-gpu-layers").value = config.gpu_layers ?? -1;
     renderLiveAssistantCredentialStatus(liveAssistantCatalog.credential);
-    const worker = liveAssistantCatalog.capability?.worker || {};
-    $("#live-assistant-worker-summary").textContent =
-      `Dedicated worker · ${worker.state || "idle"} · ${worker.model_resident ? "model resident" : "no model resident"}`;
     updateLiveAssistantFields();
   }
 
@@ -928,10 +935,12 @@
         || left.name.localeCompare(right.name))
       .forEach((format) => {
       const row = document.createElement("tr");
+      const name = format.is_builtin ? literal(format.name) : format.name;
+      const description = format.is_builtin ? literal(format.description || "") : (format.description || "");
       row.innerHTML = `
         <td class="model-selected${format.is_default ? " active" : ""}" aria-label="${format.is_default ? "Default" : "Not default"}">${format.is_default ? "✓" : ""}</td>
-        <td><strong>${escapeHTML(format.name)}</strong><small>${escapeHTML(format.description || "")}</small><span class="note-format-kind">${format.is_builtin ? "Built-in" : "Custom"}</span></td>
-        <td><span class="model-install-state installed">${format.sections.length} sections</span></td>
+        <td><strong translate="no">${escapeHTML(name)}</strong><small translate="no">${escapeHTML(description)}</small><span class="note-format-kind">${format.is_builtin ? "Built-in" : "Custom"}</span></td>
+        <td><span class="model-install-state installed">${escapeHTML(t("settings.sections_count", { count: format.sections.length }))}</span></td>
         <td class="table-actions">
           ${format.is_default ? '<span class="model-active-label">Default</span>' : `<button class="table-action" type="button" data-note-format-action="default" data-template-id="${format.id}">Set default</button>`}
           <button class="table-action" type="button" data-note-format-action="duplicate" data-template-id="${format.id}">Duplicate</button>
@@ -964,8 +973,8 @@
       sections: [{ title: "Summary", instruction: "Summarize the main topics.", format: "paragraph", item_format: null }],
     };
     $("#note-format-id").value = format && !duplicate ? format.id : "";
-    $("#note-format-editor-title").textContent = format && !duplicate ? `Edit ${format.name}` : "New custom format";
-    $("#note-format-name").value = duplicate ? `${source.name} copy` : source.name;
+    $("#note-format-editor-title").textContent = format && !duplicate ? t("settings.edit_item", { name: format.name }) : "New custom format";
+    $("#note-format-name").value = duplicate ? t("settings.note_format_copy", { name: source.is_builtin ? literal(source.name) : source.name }) : source.name;
     $("#note-format-description").value = source.description || "";
     $("#note-format-system-prompt").value = source.system_prompt;
     $("#note-format-user-prompt").value = source.user_prompt_template;
@@ -1101,8 +1110,12 @@
     }
     element.innerHTML = `<i></i> ${labels[state] || state}`;
     return worker.last_error
-      ? `${label} error · ${worker.last_error}`
-      : `${label} worker · ${worker.model_resident ? "model resident" : "model unloaded"} · ${worker.active_requests || 0} active`;
+      ? t("settings.worker_error", { worker: literal(label), detail: literal(worker.last_error) })
+      : t("settings.worker_activity", {
+        worker: literal(label),
+        memory: literal(worker.model_resident ? "model resident" : "model unloaded"),
+        count: worker.active_requests || 0,
+      });
   }
 
   function renderAuxiliaryCapabilities(capabilities) {
@@ -1138,11 +1151,10 @@
       });
       renderSummaryCatalog(summaryModels);
     }
-    $("#ai-worker-summary").textContent = renderWorker(
-      $("#ai-runtime-state"),
-      summaries,
-      "Dedicated summary",
-    ) + ` · ${String(summaries.backend || "CPU").toUpperCase()} backend`;
+    $("#ai-worker-summary").textContent = t("settings.worker_backend", {
+      status: renderWorker($("#ai-runtime-state"), summaries, "Dedicated summary"),
+      backend: String(summaries.backend || "CPU").toUpperCase(),
+    });
     $("#ai-install").textContent = summaries.installed
       ? "Reinstall LFM2.5 Q4"
       : "Install LFM2.5 Q4 · 731 MB";
@@ -1180,8 +1192,9 @@
   }
 
   function renderSystem(info, capabilities) {
+    systemInfo = info;
     const address = $("#port-restart-note");
-    if (address) address.textContent = `Current address: ${info.listen_address}. Save, then restart Meet2Notes to apply a new port.`;
+    if (address) address.textContent = t("settings.current_address", { address: info.listen_address });
     $("#data-directory").textContent = info.data_directory;
     const storageDataDirectory = $("#storage-data-directory");
     if (storageDataDirectory) storageDataDirectory.textContent = info.data_directory;
@@ -1194,11 +1207,11 @@
 
     const capture = capabilities.audio_capture;
     const captureLabel = capture.available
-      ? `${capture.native_api || capture.backend} · ${capture.source_count || 0} sources`
+      ? t("settings.capture_sources", { device: capture.native_api || capture.backend, count: capture.source_count || 0 })
       : "Optional install";
     $("#capture-capability").innerHTML = capture.available
-      ? `<span class="status-badge status-ready">${captureLabel}</span>`
-      : `<span class="neutral-pill">${captureLabel}</span>`;
+      ? `<span class="status-badge status-ready">${escapeHTML(captureLabel)}</span>`
+      : `<span class="neutral-pill">${escapeHTML(captureLabel)}</span>`;
 
     $("#transcription-capability").innerHTML =
       capabilities.features.transcription === "available"
@@ -1220,10 +1233,10 @@
     }
     body.innerHTML = pluginCatalog.map((plugin) => {
       const hooks = (plugin.hooks || []).map((hook) =>
-        `<span class="neutral-pill">${escapeHTML(hook.kind)} · ${escapeHTML(hook.name)}</span>`
+        `<span class="neutral-pill">${escapeHTML(literal(hook.kind))} · ${escapeHTML(hook.name)}</span>`
       ).join(" ") || '<span class="muted-copy">Registered when enabled</span>';
       const permissions = (plugin.permissions || []).map((permission) =>
-        `<span class="neutral-pill">${escapeHTML(permission)}</span>`
+        `<span class="neutral-pill">${escapeHTML(literal(permission))}</span>`
       ).join(" ") || '<span class="muted-copy">None declared</span>';
       const failure = plugin.error
         ? `<small class="plugin-error">${escapeHTML(plugin.error)}</small>`
@@ -1235,7 +1248,7 @@
         ? "Error"
         : plugin.enabled ? "Enabled" : "Disabled";
       const last = plugin.last_execution
-        ? `<small>Last run: ${escapeHTML(plugin.last_execution.status)} · ${plugin.last_execution.duration_ms ?? 0} ms</small>`
+        ? `<small>${escapeHTML(t("settings.plugin_last_run", { state: literal(plugin.last_execution.status), duration: plugin.last_execution.duration_ms ?? 0 }))}</small>`
         : "";
       const providers = (plugin.providers || []).map((provider) =>
         `<span class="neutral-pill">${escapeHTML(provider.kind)} · ${escapeHTML(provider.display_name)}</span>`
@@ -1244,7 +1257,7 @@
         (provider) => (provider.settings || []).length,
       );
       return `<tr>
-        <td><strong>${escapeHTML(plugin.name)}</strong><small>${escapeHTML(plugin.description)}</small><small>${escapeHTML(plugin.author)} · v${escapeHTML(plugin.version)} · ${escapeHTML(plugin.source)}</small></td>
+        <td><strong>${escapeHTML(plugin.name)}</strong><small>${escapeHTML(plugin.description)}</small><small>${escapeHTML(plugin.author)} · v${escapeHTML(plugin.version)} · ${escapeHTML(literal(plugin.source))}</small></td>
         <td><div class="plugin-tags">${hooks}${providers ? ` ${providers}` : ""}</div></td>
         <td><div class="plugin-tags">${permissions}</div></td>
         <td><span class="status-badge ${statusClass}">${statusText}</span>${failure}${last}</td>
@@ -1356,7 +1369,7 @@
       const row = document.createElement("tr");
       row.innerHTML = `
         <td class="model-selected${active ? " active" : ""}" aria-label="${active ? "Selected" : "Not selected"}">${active ? "✓" : ""}</td>
-        <td><strong>${escapeHTML(profile.display_name)}</strong><small>${escapeHTML(profile.description || "")}</small>${profile.recommended ? '<span class="model-requirement">Recommended · CPU compatible</span>' : ""}</td>
+        <td><strong>${escapeHTML(literal(profile.display_name))}</strong><small>${escapeHTML(profile.description || "")}</small>${profile.recommended ? '<span class="model-requirement">Recommended · CPU compatible</span>' : ""}</td>
         <td><span class="model-install-state ${profile.installed ? "installed" : ""}">${installState}</span><small>${escapeHTML(profile.download_size || "")}</small>${profile.runtime_available ? "" : '<span class="model-runtime-state">Runtime unavailable</span>'}</td>
         <td class="table-actions">
           ${managed && !profile.installed ? `<button class="table-action" type="button" data-embedding-action="install" data-profile-id="${escapeHTML(profile.id)}">Install</button>` : ""}
@@ -1409,17 +1422,27 @@
   function renderVectorStores(stores, selected) {
     const select = $("#rag-vector-store");
     select.replaceChildren(...stores.map((store) => new Option(
-      `${store.display_name}${store.local ? " · local" : " · plugin"}`,
+      `${store.display_name} · ${literal(store.local ? "local" : "Plugin")}`,
       store.id,
     )));
     select.value = stores.some((store) => store.id === selected) ? selected : "sqlite";
     updateRagVectorStoreFields();
   }
 
+  function renderRagIndexSummary() {
+    if (!ragStatus) return;
+    $("#rag-index-summary").textContent = t("settings.rag_index_counts", {
+      meetings: ragStatus.meetings,
+      chunks: ragStatus.chunks,
+      store: ragStatus.vector_acceleration,
+    });
+  }
+
   async function refreshRagStatus() {
     try {
       const status = await api("/api/rag/status");
-      $("#rag-index-summary").textContent = `${status.meetings} meetings · ${status.chunks} chunks · ${status.vector_acceleration}`;
+      ragStatus = status;
+      renderRagIndexSummary();
       renderVectorStores(status.vector_stores || [], status.vector_store);
       if (status.provider.models) renderEmbeddingCatalog(status.provider.models, ragPreferences);
     } catch (error) {
@@ -1483,7 +1506,11 @@
     }
     target.innerHTML = data.results.map((result) => `
       <article class="rag-test-result">
-        <div><strong>#${result.rank} · ${escapeHTML(result.meeting_title)}</strong><span>Hybrid ${Number(result.score).toFixed(3)} · semantic ${Number(result.semantic_score).toFixed(3)} · keyword ${Number(result.keyword_score).toFixed(3)}</span></div>
+        <div><strong translate="no">#${result.rank} · ${escapeHTML(result.meeting_title)}</strong><span>${escapeHTML(t("settings.rag_scores", {
+          score: Number(result.score).toFixed(3),
+          semantic: Number(result.semantic_score).toFixed(3),
+          keyword: Number(result.keyword_score).toFixed(3),
+        }))}</span></div>
         <p>${escapeHTML(result.text).slice(0, 520)}${result.text.length > 520 ? "…" : ""}</p>
       </article>`).join("");
   }
@@ -1513,7 +1540,7 @@
           return result;
         }, {});
     target.innerHTML = Object.entries(groups).map(([group, events]) => `
-      <div class="webhook-event-group"><strong>${escapeHTML(group)}</strong>${events.map((item) => `
+      <div class="webhook-event-group"><strong>${escapeHTML(literal(group))}</strong>${events.map((item) => `
         <label><input type="checkbox" value="${escapeHTML(item.id)}" data-webhook-event ${selected.includes(item.id) ? "checked" : ""}><span><b>${escapeHTML(item.id)}</b><small>${escapeHTML(item.description)}</small></span></label>`).join("")}</div>`).join("");
   }
 
@@ -1521,7 +1548,7 @@
     const target = $("#webhook-delivery-list");
     if (!target) return;
     target.innerHTML = deliveries.length ? deliveries.map((item) => `
-      <tr><td><strong>${escapeHTML(item.event_type)}</strong><small>${item.meeting_id ? `Meeting ${item.meeting_id}` : "System"}</small></td>
+      <tr><td><strong>${escapeHTML(item.event_type)}</strong><small>${item.meeting_id ? escapeHTML(t("settings.webhook_meeting", { id: item.meeting_id })) : "System"}</small></td>
       <td>${escapeHTML(item.endpoint_name)}</td><td><span class="status-pill ${escapeHTML(item.status)}">${escapeHTML(item.status)}</span></td>
       <td>${Number(item.attempt_count || 0)}</td><td><small>${item.last_status_code || escapeHTML(item.last_error || "Pending")}</small>${["failed", "expired", "delivered"].includes(item.status) ? `<button class="text-button" type="button" data-webhook-retry="${escapeHTML(item.id)}">Retry</button>` : ""}</td></tr>`).join("")
       : '<tr><td colspan="5"><span class="settings-empty-copy">No deliveries yet.</span></td></tr>';
@@ -1538,7 +1565,7 @@
     $("#webhook-new").disabled = !data.secure_storage_available;
     const target = $("#webhook-endpoint-list");
     target.innerHTML = data.endpoints.length ? data.endpoints.map((item) => `
-      <tr><td><strong>${escapeHTML(item.name)}</strong><small>${escapeHTML(item.url)}</small></td><td>${item.events.length}</td><td>${escapeHTML(item.content_level)}</td>
+      <tr><td><strong>${escapeHTML(item.name)}</strong><small>${escapeHTML(item.url)}</small></td><td>${item.events.length}</td><td>${escapeHTML(literal(item.content_level))}</td>
       <td><span class="status-pill ${item.enabled ? "completed" : "neutral"}">${item.enabled ? "Enabled" : "Disabled"}</span></td>
       <td class="webhook-row-actions"><button class="text-button" type="button" data-webhook-test="${escapeHTML(item.id)}">Test</button><button class="text-button" type="button" data-webhook-edit="${escapeHTML(item.id)}">Edit</button><button class="text-button" type="button" data-webhook-rotate="${escapeHTML(item.id)}">Rotate key</button><button class="text-button danger" type="button" data-webhook-delete="${escapeHTML(item.id)}">Delete</button></td></tr>`).join("")
       : '<tr><td colspan="5"><span class="settings-empty-copy">No webhook endpoints configured.</span></td></tr>';
@@ -1547,7 +1574,7 @@
 
   function openWebhookEditor(endpoint = null) {
     $("#webhook-endpoint-id").value = endpoint?.id || "";
-    $("#webhook-editor-title").textContent = endpoint ? `Edit ${endpoint.name}` : "Add webhook endpoint";
+    $("#webhook-editor-title").textContent = endpoint ? t("settings.edit_item", { name: endpoint.name }) : "Add webhook endpoint";
     $("#webhook-name").value = endpoint?.name || "";
     $("#webhook-url").value = endpoint?.url || "";
     $("#webhook-mode").value = endpoint?.mode || "notification";
@@ -1566,7 +1593,7 @@
   }
 
   function revealWebhookSecret(secret) {
-    window.prompt("Copy this signing secret now. It will not be shown again.", secret);
+    window.prompt(literal("Copy this signing secret now. It will not be shown again."), secret);
   }
 
   async function loadSettings() {
@@ -1584,7 +1611,6 @@
         api("/api/live-assistant"),
         api("/api/mcp/configuration"),
       ]);
-      $("#ui-language").value = preferences.ui_language;
       $("#ui-theme").value = preferences.ui_theme || "system";
       $("#retention-days").value = preferences.retention_days || "";
       $("#confirm-delete").checked = preferences.confirm_permanent_delete;
@@ -2298,10 +2324,10 @@
             [`${purpose}_transcription_profile`]: profile.id,
           }),
         });
-        toast(`${profile.display_name} is now used for ${purpose} transcription.`);
+        toast(t("settings.model_selected", { model: literal(profile.display_name), purpose: literal(purpose === "live" ? "Live transcription" : "Final transcription") }));
       } else if (action === "uninstall") {
         const confirmed = window.confirm(
-          `Uninstall ${profile.display_name}? Its local model files will be removed.`,
+          t("settings.model_uninstall", { model: literal(profile.display_name) }),
         );
         if (!confirmed) return;
         await api(
@@ -2312,7 +2338,7 @@
       } else {
         if (action === "install") {
           await beginInstallModal(
-            `Installing ${profile.display_name}${profile.download_size ? ` · ${profile.download_size}` : ""}`,
+            t("settings.model_download", { model: literal(profile.display_name), size: profile.download_size ? ` · ${literal(profile.download_size)}` : "" }),
           );
         }
         await api(`/api/engines/transcription/prepare?profile_id=${encodeURIComponent(profileId)}${action === "install" ? "&download=true" : ""}`, { method: "POST" });
@@ -2342,10 +2368,10 @@
           method: "PUT",
           body: JSON.stringify({ diarization: diarizationPayload() }),
         });
-        toast(`${details.title} is now used for speaker diarization.`);
+        toast(t("settings.model_selected", { model: literal(details.title), purpose: literal("Diarization") }));
       } else if (action === "uninstall") {
         const confirmed = window.confirm(
-          `Uninstall ${details.title}? Its local model files will be removed.`,
+          t("settings.model_uninstall", { model: literal(details.title) }),
         );
         if (!confirmed) return;
         await api(
@@ -2355,7 +2381,7 @@
         toast("Speaker engine uninstalled and released from memory.");
       } else {
         const installing = action === "install";
-        if (installing) await beginInstallModal(`Installing ${details.title}`);
+        if (installing) await beginInstallModal(t("settings.model_download", { model: literal(details.title), size: "" }));
         await api(
           `/api/engines/diarization/prepare?engine_id=${encodeURIComponent(engineId)}${installing ? "&download=true" : ""}`,
           { method: "POST" },
@@ -2415,14 +2441,14 @@
         });
         summaryPreferences = updated;
         populateAiSettings(updated);
-        toast(`${profile.display_name} is now the selected AI engine.`);
+        toast(t("settings.model_selected", { model: literal(profile.display_name), purpose: literal("AI notes") }));
       } else if (action === "uninstall") {
-        if (!window.confirm(`Uninstall ${profile.display_name}? Its local model file will be removed.`)) return;
+        if (!window.confirm(t("settings.model_uninstall", { model: literal(profile.display_name) }))) return;
         await api(`/api/engines/summary/uninstall?profile_id=${encodeURIComponent(profileId)}`, { method: "POST" });
         toast("Local AI model uninstalled and released from memory.");
       } else {
         const installing = action === "install";
-        if (installing) await beginInstallModal(`Installing ${profile.display_name} · ${profile.download_size}`);
+        if (installing) await beginInstallModal(t("settings.model_download", { model: literal(profile.display_name), size: profile.download_size ? ` · ${literal(profile.download_size)}` : "" }));
         await api(`/api/engines/summary/prepare?profile_id=${encodeURIComponent(profileId)}${installing ? "&download=true" : ""}`, { method: "POST" });
         if (installing) await finishInstallModal();
         toast(installing ? "AI model installed locally." : "AI model loaded into memory.");
@@ -2468,9 +2494,9 @@
           }),
         });
         populateRagSettings(preferences);
-        toast(`${profile.display_name} is now the selected embedding model.`);
+        toast(t("settings.model_selected", { model: literal(profile.display_name), purpose: literal("Embedding meetings") }));
       } else if (action === "uninstall") {
-        if (!window.confirm(`Uninstall ${profile.display_name}? Its managed ONNX files will be removed.`)) return;
+        if (!window.confirm(t("settings.onnx_uninstall", { model: literal(profile.display_name) }))) return;
         await api(`/api/engines/embeddings/uninstall?profile_id=${encodeURIComponent(profileId)}`, { method: "POST" });
         toast("Embedding model uninstalled.");
       } else if (action === "unload") {
@@ -2482,7 +2508,7 @@
           method: "PUT",
           body: JSON.stringify({ rag: ragSettingsPayload() }),
         });
-        if (installing) await beginInstallModal(`Installing ${profile.display_name} · ${profile.download_size}`);
+        if (installing) await beginInstallModal(t("settings.model_download", { model: literal(profile.display_name), size: profile.download_size ? ` · ${literal(profile.download_size)}` : "" }));
         await api(`/api/engines/embeddings/prepare?profile_id=${encodeURIComponent(profileId)}${installing ? "&download=true" : ""}`, { method: "POST" });
         if (installing) await finishInstallModal();
         toast(installing ? "Embedding model installed locally." : "Embedding model loaded into memory.");
@@ -2619,7 +2645,7 @@
       } else if (button.dataset.noteFormatAction === "edit") {
         openNoteFormatEditor(format);
       } else if (button.dataset.noteFormatAction === "delete") {
-        if (!window.confirm(`Delete the custom note format “${format.name}”?`)) return;
+        if (!window.confirm(t("settings.note_format_delete", { name: format.name }))) return;
         await api(`/api/summary-templates/${templateId}`, { method: "DELETE" });
         await refreshNoteFormats();
         closeNoteFormatEditor();
@@ -2906,11 +2932,11 @@
         await api(`/api/webhooks/endpoints/${encodeURIComponent(endpointId)}/test`, { method: "POST" });
         toast("Test delivery queued.", "success");
       } else if (action.dataset.webhookRotate) {
-        if (!window.confirm(`Rotate the signing secret for ${endpoint.name}? The previous secret will stop working immediately.`)) return;
+        if (!window.confirm(t("settings.webhook_rotate", { name: endpoint.name }))) return;
         const result = await api(`/api/webhooks/endpoints/${encodeURIComponent(endpointId)}/rotate-secret`, { method: "POST" });
         revealWebhookSecret(result.signing_secret);
       } else if (action.dataset.webhookDelete) {
-        if (!window.confirm(`Delete the webhook endpoint ${endpoint.name}?`)) return;
+        if (!window.confirm(t("settings.webhook_delete", { name: endpoint.name }))) return;
         await api(`/api/webhooks/endpoints/${encodeURIComponent(endpointId)}`, { method: "DELETE" });
         await refreshWebhooks();
         toast("Webhook endpoint deleted.", "success");
@@ -2945,6 +2971,19 @@
       button.textContent = t("cuda.repair");
       toast(error.message, "error");
     }
+  });
+
+  document.addEventListener("localmeet:languagechange", () => {
+    if (systemInfo && latestCapabilities) renderSystem(systemInfo, latestCapabilities);
+    if (latestCapabilities) {
+      renderEngineCapability(latestCapabilities);
+      renderAuxiliaryCapabilities(latestCapabilities);
+      populateLanguages(latestCapabilities.transcription?.languages, $("#fw-language").value);
+    }
+    if (transcriptionPreferences) renderTranscriptionCatalog(transcriptionProfiles, transcriptionPreferences);
+    if (liveAssistantCatalog.models.length) renderLiveAssistantProfiles($("#live-assistant-profile").value);
+    renderNoteFormats();
+    renderRagIndexSummary();
   });
 
   activateSettingsTab(window.location.hash.slice(1) || "general");

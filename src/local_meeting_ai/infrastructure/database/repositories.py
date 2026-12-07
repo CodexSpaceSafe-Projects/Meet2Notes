@@ -701,9 +701,13 @@ class TranscriptionRepository:
                 SELECT title FROM transcriptions
                 WHERE title = 'New Transcription'
                    OR title GLOB 'New Transcription [0-9]*'
+                   OR title = '新转录稿'
+                   OR title GLOB '新转录稿 [0-9]*'
                 """
             ).fetchall()
-        existing = {str(row["title"]) for row in rows}
+        existing = {
+            str(row["title"]).replace("新转录稿", "New Transcription", 1) for row in rows
+        }
         if "New Transcription" not in existing:
             return "New Transcription"
         suffix = 2

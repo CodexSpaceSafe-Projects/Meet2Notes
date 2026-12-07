@@ -50,6 +50,7 @@
   function answerActivity(container, scrollContainer, renderAnswer = (text) => renderMarkdown(text)) {
     const body = document.createElement("div");
     body.className = "assistant-markdown";
+    body.translate = false;
     const status = document.createElement("div");
     status.className = "assistant-stream-status";
     status.setAttribute("role", "status");
@@ -75,8 +76,8 @@
           if (!timer) timer = setTimeout(paint, 60);
         } else if (item.type === "context" && !text) {
           status.textContent = t("assistant.reading_context_progress", {
-            processed: Number(item.processed || 0).toLocaleString(),
-            total: Number(item.total || 0).toLocaleString(),
+            processed: Number(item.processed || 0).toLocaleString(Meet2Notes.currentLanguage),
+            total: Number(item.total || 0).toLocaleString(Meet2Notes.currentLanguage),
           });
         } else if (item.type === "status" && ["loading_model", "reading_context"].includes(item.phase) && !text) {
           status.textContent = t(`assistant.${item.phase}`);

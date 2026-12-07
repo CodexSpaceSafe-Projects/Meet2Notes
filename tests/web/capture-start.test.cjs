@@ -9,15 +9,19 @@ const transcript = read('transcript.js');
 const capture = slice(transcript, '  function transcriptionOptions(', '  async function startFileTranscription(');
 const app = read('app.js');
 const apiSource = slice(app, '  async function api(', '  function escapeHTML(');
+const catalog = language => require(`../../src/local_meeting_ai/web/static/locales/${language}.json`);
+const translator = language => (key, values) => catalog(language)[key]
+  .replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder);
 
 const confirmation = Object.assign(
   new Error('The small model is not installed. Confirm the model download to continue.'),
   { status: 409, code: 'ConfirmationRequiredError' },
 );
-function workspace({ confirm, failures = [confirmation] }) {
+function workspace({ confirm, failures = [confirmation], language = 'en' }) {
   const form = { dataset: { busy: 'true' } };
   const submit = { disabled: true };
   const state = {
+    Meet2Notes: { t: translator(language) },
     draftTitle: 'Weekly sync', requests: [], prompts: [], notifications: [], page: { dataset: {} },
     selectedNativeSources: () => [{ value: 'mic-1' }],
     api: async (url, options) => {
@@ -47,9 +51,10 @@ test('a missing live model asks once and retries with the download allowed', asy
   assert.deepEqual(state.notifications, ['Real-time local transcription started.']);
 });
 test('declining the download cancels quietly without a second request', async () => {
-  const state = workspace({ confirm: false });
+  const state = workspace({ confirm: false, language: 'zh-CN' });
   await assert.rejects(state.startNativeCapture(), error => error.cancelled === true);
   assert.equal(state.requests.length, 1);
+  assert.match(state.prompts[0], /尚未安装 small 模型。/);
 });
 test('other errors are not turned into a download prompt', async () => {
   const busy = Object.assign(new Error('Another live transcription is already active'), { status: 400, code: 'ValidationError' });
@@ -60,6 +65,7 @@ test('other errors are not turned into a download prompt', async () => {
 test('api errors carry the server error type and status', async () => {
   const state = {
     performance: { now: () => 0 }, performanceLogThresholdMs: 1000, timingLog() {}, Headers, FormData,
+    translateLiteral: value => value,
     fetch: async () => new Response(
       JSON.stringify({ detail: 'Confirm the model download to continue.', error: 'ConfirmationRequiredError' }),
       { status: 409, headers: { 'content-type': 'application/json' } },

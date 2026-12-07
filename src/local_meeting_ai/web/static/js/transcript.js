@@ -53,7 +53,7 @@
   const yieldToBrowser = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   let meetingId = page.dataset.meetingId || null;
-  let draftTitle = page.dataset.defaultTitle || "New Transcription";
+  let draftTitle = defaultDraftTitle();
   let audioSources = [];
   let captureCapability = {};
   let recordings = [];
@@ -115,14 +115,14 @@
 
   function appendWorkflowMessage(source, message) {
     const time = new Date().toLocaleTimeString(Meet2Notes.currentLanguage, { hour12: false });
-    appendPostprocessLog(`[${time}] INFO    ${source} · ${message}`);
+    appendPostprocessLog(`[${time}] INFO    ${source} · ${Meet2Notes.translateLiteral(message)}`);
   }
 
   function resetPostprocessLog(message) {
     postprocessLogLines.length = 0;
     postprocessJobSnapshots.clear();
     const time = new Date().toLocaleTimeString(Meet2Notes.currentLanguage, { hour12: false });
-    appendPostprocessLog(`[${time}] INFO    workflow · ${message}`);
+    appendPostprocessLog(`[${time}] INFO    workflow · ${Meet2Notes.translateLiteral(message)}`);
   }
 
   function renderActivity(entries) {
@@ -135,7 +135,7 @@
         ? "--:--:--"
         : timestamp.toLocaleTimeString(Meet2Notes.currentLanguage, { hour12: false });
       const source = String(entry.source || "meet2notes").split(".").pop();
-      const line = `[${time}] ${String(entry.level || "info").toUpperCase().padEnd(7)} ${source} · ${entry.message}`;
+      const line = `[${time}] ${String(entry.level || "info").toUpperCase().padEnd(7)} ${source} · ${Meet2Notes.translateLiteral(entry.message)}`;
       activityLines.push(line);
       if (workflowVisible) appendPostprocessLog(line);
     }
@@ -211,7 +211,7 @@
         timestamp: new Date().toISOString(),
         level: "error",
         source: "interface",
-        message: `Could not load activity: ${error.message}`,
+        message: t("transcript.activity_error", { detail: error.message }),
       }]);
     });
   }
@@ -352,7 +352,7 @@
     try {
       const tags = await api(`/api/meetings/${meetingId}/tags`);
       document.querySelector("#current-meeting-tags").innerHTML = tags.map((tag) =>
-        `<a class="meeting-tag" href="/meetings?tag=${tag.id}">${escapeHTML(tag.name)}</a>`).join("");
+        `<a class="meeting-tag" translate="no" href="/meetings?tag=${tag.id}">${escapeHTML(tag.name)}</a>`).join("");
     } catch (error) { toast(error.message, "error"); }
   }
   document.querySelector("#edit-meeting-tags").addEventListener("click", () => {
@@ -361,10 +361,19 @@
   document.addEventListener("meet2notes:tagschanged", refreshMeetingTags);
   refreshMeetingTags();
 
+  function defaultDraftTitle() {
+    const title = page.dataset.defaultTitle || "New Transcription";
+    if (Meet2Notes.currentLanguage !== "zh-CN") return title;
+    const number = title.match(/^New Transcription (\d+)$/)?.[1];
+    return number
+      ? Meet2Notes.t("workspace.default_transcription_numbered", { number })
+      : Meet2Notes.t("workspace.default_transcription");
+  }
+
   function setTitle(value) {
-    draftTitle = value || page.dataset.defaultTitle || "New Transcription";
+    draftTitle = value || defaultDraftTitle();
     titleDisplay.textContent = draftTitle;
-    titleDisplay.title = `Click to rename “${draftTitle}”`;
+    titleDisplay.title = Meet2Notes.t("workspace.rename_transcription", { title: draftTitle });
   }
 
   function beginRename() {
@@ -449,7 +458,9 @@
     const deleteButton = document.querySelector("#delete-meeting-audio");
     if (status) {
       status.textContent = deleted
-        ? `Deleted locally${currentMeeting.audio_deleted_bytes ? ` · ${formatBytes(currentMeeting.audio_deleted_bytes)} freed` : ""}`
+        ? t("transcript.deleted_audio", {
+          size: currentMeeting.audio_deleted_bytes ? ` · ${formatBytes(currentMeeting.audio_deleted_bytes)}` : "",
+        })
         : "Original recording";
     }
     if (deleteButton) {
@@ -742,14 +753,14 @@
       const provisional = !segment.is_final;
       return `
         <article class="segment-row ${segment.id === searchSegmentId ? "search-target" : ""} ${hasSpeaker ? `speaker-color-${speakerColor}` : "speaker-pending"} ${provisional ? "live-segment" : ""}" data-segment-id="${segment.id}">
-          <button class="timestamp-button" data-seek-ms="${segment.start_ms}" title="Play from ${formatTimestamp(segment.start_ms)}" aria-label="Play from ${formatTimestamp(segment.start_ms)}" aria-pressed="false">
+          <button class="timestamp-button" data-seek-ms="${segment.start_ms}" title="${escapeHTML(t("transcript.play_from", { time: formatTimestamp(segment.start_ms) }))}" aria-label="${escapeHTML(t("transcript.play_from", { time: formatTimestamp(segment.start_ms) }))}" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z"/></svg>
           </button>
           <div class="segment-cue">
             <span class="segment-speaker"><i></i>${hasSpeaker ? escapeHTML(speakerNames.get(rawSpeaker) || t("speaker", { number: speakerNumber })) : "Speaker pending"}</span>
             ${provisional ? '<span class="live-segment-badge"><i></i> Live</span>' : ""}
           </div>
-          <textarea class="segment-editor" rows="1" aria-label="Transcript segment ${segment.segment_index + 1}" ${provisional ? "readonly" : ""}>${escapeHTML(segment.text)}</textarea>
+          <textarea class="segment-editor" rows="1" translate="no" aria-label="${escapeHTML(t("transcript.segment_number", { number: segment.segment_index + 1 }))}" ${provisional ? "readonly" : ""}>${escapeHTML(segment.text)}</textarea>
           <button class="segment-save ${provisional ? "hidden" : ""}" data-save-segment="${segment.id}">Save</button>
         </article>`;
     };
@@ -848,7 +859,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 9.8 8.8 4 11l5.8 2.2L12 19l2.2-5.8L20 11l-5.8-2.2L12 3Z"/></svg>
               ${speaker.summary_status === "completed" ? "View AI summary" : "Resume by AI"}
             </button>
-            <button type="button" class="text-button speaker-card-action" data-remember-speaker="${speaker.id}" title="Use this voice to recognize ${escapeHTML(speaker.display_name)} in future meetings">
+            <button type="button" class="text-button speaker-card-action" data-remember-speaker="${speaker.id}" title="${escapeHTML(t("transcript.voice_tooltip", { name: speaker.display_name }))}">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0-9-9 9 9 0 0 0 9 9Z"/><path d="m8.5 12 2.3 2.3 4.8-5"/></svg> Remember this voice
             </button>
             <a class="text-button speaker-card-action" href="/api/transcriptions/${activeTranscriptionId}/speakers/${speaker.id}/audio?format=wav">Export WAV</a>
@@ -941,7 +952,7 @@
     document.querySelector("#speaker-summary-done").classList.toggle("hidden", !completed);
     if (completed) {
       document.querySelector("#speaker-summary-description").textContent =
-        `Saved locally · ${speaker.summary_model || "selected AI model"}`;
+        t("transcript.saved_model", { model: speaker.summary_model || Meet2Notes.translateLiteral("selected AI model") });
       content.innerHTML = escapeHTML(speaker.summary_markdown).replace(/\n/g, "<br>");
     } else {
       const progress = Number(job?.progress || 0);
@@ -1000,9 +1011,9 @@
   function offerToRememberRenamedVoice(speaker) {
     pendingRememberSpeakerId = speaker.id;
     document.querySelector("#remember-voice-title").textContent =
-      `Remember ${speaker.display_name}'s voice?`;
+      Meet2Notes.t("transcript.remember_voice", { name: speaker.display_name });
     document.querySelector("#remember-voice-description").textContent =
-      `Use the voice sample from this meeting to recognize ${speaker.display_name} automatically in future meetings.`;
+      Meet2Notes.t("transcript.voice_sample", { name: speaker.display_name });
     if (!rememberVoiceDialog.open) rememberVoiceDialog.showModal();
   }
 
@@ -1013,12 +1024,12 @@
     const playLabel = speakerSequence
       ? "Play this speaker's fragments"
       : segmentPlayback
-        ? `Play from ${formatTimestamp(Number(button.dataset.seekMs))}`
+        ? Meet2Notes.t("transcript.play_from", { time: formatTimestamp(Number(button.dataset.seekMs)) })
         : "Play this audio fragment";
     const pauseLabel = speakerSequence
       ? "Pause this speaker's fragments"
       : segmentPlayback
-        ? `Pause playback from ${formatTimestamp(Number(button.dataset.seekMs))}`
+        ? Meet2Notes.t("transcript.pause_from", { time: formatTimestamp(Number(button.dataset.seekMs)) })
         : "Pause this audio fragment";
     button.setAttribute("aria-pressed", String(playing));
     button.setAttribute("aria-label", playing ? pauseLabel : playLabel);
@@ -1036,7 +1047,7 @@
       0,
     );
     document.querySelector("#delete-audio-size").textContent = knownBytes
-      ? `At least ${formatBytes(knownBytes)} of stored audio will be released.`
+      ? Meet2Notes.t("transcript.audio_size_released", { size: formatBytes(knownBytes) })
       : "All locally stored audio for this meeting will be removed.";
     if (!deleteAudioDialog.open) deleteAudioDialog.showModal();
   }
@@ -1045,7 +1056,7 @@
     if (!meetingId) return;
     const confirmButton = document.querySelector("#delete-audio-confirm");
     confirmButton.disabled = true;
-    confirmButton.textContent = "Deleting audioâ€¦";
+    confirmButton.textContent = "Deleting audio…";
     try {
       currentMeeting = await api(`/api/meetings/${meetingId}/audio`, {
         method: "DELETE",
@@ -1204,7 +1215,7 @@
         container.textContent = markdownToPlainText(summary.content_markdown);
       }
     } else {
-      container.innerHTML = `<div class="result-empty"><strong>AI analysis is ${escapeHTML(summary.status)}</strong><span>The report will appear automatically.</span></div>`;
+      container.innerHTML = `<div class="result-empty"><strong>${escapeHTML(t("transcript.ai_status", { status: Meet2Notes.translateLiteral(summary.status) }))}</strong><span>The report will appear automatically.</span></div>`;
     }
   }
 
@@ -1260,7 +1271,7 @@
     }
     const select = document.querySelector("#ai-rebuild-format");
     select.innerHTML = noteFormats.map((format) =>
-      `<option value="${format.id}">${escapeHTML(format.name)}${format.is_default ? " · Default" : ""}</option>`
+      `<option value="${format.id}">${escapeHTML(format.is_builtin ? Meet2Notes.translateLiteral(format.name) : format.name)}${format.is_default ? ` · ${escapeHTML(Meet2Notes.translateLiteral("Default"))}` : ""}</option>`
     ).join("");
     const selected = noteFormats.find((format) => format.is_default) || noteFormats[0];
     if (selected) select.value = String(selected.id);
@@ -1471,7 +1482,7 @@
 
   function configureWorkflowLabels() {
     document.querySelector("#workflow-diarization-engine").textContent =
-      `${engineCapabilities.diarization?.display_name || "Sherpa ONNX"} · voice clustering`;
+      t("transcript.engine_clustering", { engine: engineCapabilities.diarization?.display_name || "Sherpa ONNX" });
     const config = preferences.summary_engine || {};
     const summaryName = config.provider === "local"
       ? (engineCapabilities.summaries?.display_name || config.model_file || "Local AI")
@@ -1557,7 +1568,7 @@
   function populatePostprocessNoteFormats() {
     const select = document.querySelector("#postprocess-summary-template");
     select.innerHTML = noteFormats.length
-      ? noteFormats.map((format) => `<option value="${format.id}">${escapeHTML(format.name)}${format.is_default ? " · Default" : ""}</option>`).join("")
+      ? noteFormats.map((format) => `<option value="${format.id}">${escapeHTML(format.is_builtin ? Meet2Notes.translateLiteral(format.name) : format.name)}${format.is_default ? ` · ${escapeHTML(Meet2Notes.translateLiteral("Default"))}` : ""}</option>`).join("")
       : '<option value="">No note formats available</option>';
     const selected = noteFormats.find((format) => format.is_default) || noteFormats[0];
     if (selected) select.value = String(selected.id);
@@ -1839,11 +1850,13 @@
     } catch (error) {
       if (error.code !== "ConfirmationRequiredError") throw error;
       // The server needs consent before it downloads a missing live model.
-      const confirmed = window.confirm(
-        `${error.message}
-
-Recording starts right away. Live text appears after the download finishes.`,
+      const missingModel = error.message.match(
+        /^The (.+) model is not installed\. Confirm the model download to continue\.$/,
       );
+      const detail = missingModel
+        ? Meet2Notes.t("capture.model_missing", { model: missingModel[1] })
+        : error.message;
+      const confirmed = window.confirm(Meet2Notes.t("capture.model_download", { detail }));
       if (!confirmed) {
         const cancelled = new Error("Model download was not confirmed.");
         cancelled.cancelled = true;
@@ -1911,7 +1924,7 @@ Recording starts right away. Live text appears after the download finishes.`,
         let result = {};
         try { result = JSON.parse(request.responseText); } catch { /* no-op */ }
         if (request.status >= 200 && request.status < 300) resolve(result);
-        else reject(new Error(result.detail || `Upload failed (${request.status})`));
+        else reject(new Error(result.detail || Meet2Notes.t("error.upload_failed", { status: request.status })));
       });
       request.addEventListener("error", () => reject(new Error("Could not reach the local server.")));
       request.send(data);
@@ -2019,7 +2032,7 @@ Recording starts right away. Live text appears after the download finishes.`,
     const visible = (insights || []).filter((item) => item.status !== "dismissed");
     panel.classList.toggle("hidden", !visible.length);
     document.querySelector("#live-agent-insight-count").textContent = visible.length
-      ? `${visible.filter((item) => item.status === "new").length} new`
+      ? t("transcript.new_insights", { count: visible.filter((item) => item.status === "new").length })
       : "";
     target.innerHTML = visible.map((item) => `
       <article class="live-agent-insight" data-status="${escapeHTML(item.status)}">
@@ -2345,7 +2358,7 @@ Recording starts right away. Live text appears after the download finishes.`,
     const stopStartedAt = Date.now();
     const stopWaitTimer = window.setInterval(() => {
       const elapsed = Math.max(1, Math.round((Date.now() - stopStartedAt) / 1000));
-      appendWorkflowMessage("capture", `Still finalizing audio locally - ${elapsed}s elapsed`);
+      appendWorkflowMessage("capture", Meet2Notes.t("capture.finalizing", { elapsed }));
     }, 4000);
     try {
       const response = await api(
@@ -2985,7 +2998,7 @@ Recording starts right away. Live text appears after the download finishes.`,
         Number(item.id) === Number(updated.id));
       if (speaker) Object.assign(speaker, updated);
       renderTranscript(lastDetail);
-      toast(`Speaker renamed to ${updated.display_name}.`);
+      toast(Meet2Notes.t("transcript.speaker_renamed", { name: updated.display_name }));
       if (renamedGeneratedSpeaker) offerToRememberRenamedVoice(updated);
     } catch (error) {
       input.disabled = false;
@@ -3147,6 +3160,7 @@ Recording starts right away. Live text appears after the download finishes.`,
   });
 
   async function initializeWorkspace() {
+    setTitle(draftTitle);
     bindActivityLog();
     initializeLiveAssistantWidget();
     await loadWorkspace();

@@ -8,6 +8,7 @@
     <a href="https://meet2notes.eu"><strong>Website</strong></a> ·
     <a href="#installation">Install</a> ·
     <a href="#performance-demo">Performance demo</a> ·
+    <a href="#simplified-chinese">简体中文</a> ·
     <a href="docs/README.md">Documentation</a> ·
     <a href="https://github.com/estebanstifli/Meet2Notes/issues">Support</a>
   </p>
@@ -46,6 +47,20 @@ selection, settings, lifecycle, and worker. A meeting is not tied to Faster
 Whisper, Sherpa-ONNX, or a particular language model.
 
 > Back up important recordings and obtain every consent required before recording a conversation.
+
+<a id="simplified-chinese"></a>
+
+## 简体中文界面
+
+Meet2Notes 是一个在本机运行的 AI 会议助手，可以录制麦克风和系统音频、导入已有录音、
+转录会议、识别发言人并生成会议笔记。会议库、录音与导入、转录编辑器、发言人管理、
+会议问答和设置均提供简体中文界面。
+
+新安装默认使用简体中文。已有安装可打开 **Settings → General → Interface language**，
+选择 **简体中文**。你也可以在 **设置 → 常规 → 界面语言** 中切换为 English 或 Español。
+应用会保存所选语言。转录的识别语言可在新建转录时选择，也可在转录设置中配置。
+
+请参阅[安装说明](#installation)和[界面翻译指南](docs/localization.md)。
 
 <a id="performance-demo"></a>
 

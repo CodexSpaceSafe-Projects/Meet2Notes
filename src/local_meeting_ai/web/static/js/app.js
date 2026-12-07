@@ -4,7 +4,7 @@
   const jobSubscribers = new Set();
   const activitySubscribers = new Set();
   let eventSource = null;
-  let currentLanguage = "en";
+  let currentLanguage = document.documentElement.lang || "en";
   let currentThemePreference = document.documentElement.dataset.themePreference || "system";
   let lastSidebarSystemState = null;
   let sidebarSystemTimer = null;
@@ -33,7 +33,6 @@
   const originalAttributes = new WeakMap();
   const originalDocumentTitle = document.title;
   const immutableUiTerms = new Set(["RAG", "Webhook", "Webhooks", "Plugin", "Plugins", "Prompt", "Faster Whisper", "Word", "Markdown"]);
-  const immutableTranslationKeys = new Set(["nav.prompt"]);
   const languageNames = loadStaticJson("index") || { en: "English" };
   let translations = {};
 
@@ -52,6 +51,7 @@
   }
 
   function loadCatalog(language) {
+    if (!Object.hasOwn(languageNames, language)) return false;
     if (loadedLanguages.has(language)) return true;
     const catalog = loadStaticJson(language);
     if (!catalog) return false;
@@ -61,7 +61,6 @@
   }
 
   function t(key, replacements = {}, count) {
-    if (immutableTranslationKeys.has(key)) return "Prompt";
     const template = translations[currentLanguage]?.[key]
       || translations[defaultLanguage]?.[key]
       || key;
@@ -69,9 +68,9 @@
       ? template[new Intl.PluralRules(currentLanguage).select(Number(count ?? replacements.count ?? 0))]
         || template.other
       : template;
-    return Object.entries(replacements).reduce(
-      (value, [name, replacement]) => value.replaceAll(`{${name}}`, String(replacement)),
-      selected,
+    return selected.replace(
+      /\{(\w+)\}/g,
+      (placeholder, name) => Object.hasOwn(replacements, name) ? String(replacements[name]) : placeholder,
     );
   }
 
@@ -81,51 +80,69 @@
   }
 
   function translateLiteral(value) {
-    if (immutableUiTerms.has(value)) return value;
-    const translated = translations[currentLanguage]?.literal?.[value] || value;
+    if (typeof value !== "string" || immutableUiTerms.has(value)) return value;
+    const literals = translations[currentLanguage]?.literal || {};
+    const source = Object.hasOwn(literals, value) ? value : value.trim().replace(/\s+/g, " ");
+    const translated = Object.hasOwn(literals, source) ? literals[source] : value;
     if (value.includes("Faster Whisper") && !translated.includes("Faster Whisper")) return value;
     if (value === "Export Word" && !translated.includes("Word")) return value;
     if (value === "Export Markdown" && !translated.includes("Markdown")) return value;
     return translated;
   }
 
+  const translatedAttributes = ["title", "aria-label", "placeholder"];
+
+  function translateTextNode(node) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest('[data-i18n], [translate="no"], script, style, svg')) return;
+    const current = node.nodeValue;
+    if (!current.trim()) return;
+    const original = originalText.get(node);
+    const source = original?.translated === current ? original.source : current;
+    const translated = source.replace(source.trim(), () => translateLiteral(source.trim()));
+    originalText.set(node, { source, translated });
+    if (current !== translated) node.nodeValue = translated;
+  }
+
+  function translateAttributes(element) {
+    if (element.closest('[translate="no"]')) return;
+    const sources = originalAttributes.get(element) || {};
+    translatedAttributes.forEach((attribute) => {
+      const current = element.getAttribute(attribute);
+      if (!current || element.hasAttribute(`data-i18n-${attribute}`)) return;
+      const original = sources[attribute];
+      const source = original?.translated === current ? original.source : current;
+      const translated = translateLiteral(source);
+      sources[attribute] = { source, translated };
+      if (current !== translated) element.setAttribute(attribute, translated);
+    });
+    originalAttributes.set(element, sources);
+  }
+
   function translateNodeTree(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        const parent = node.parentElement;
-        if (!parent || parent.closest("[data-i18n]") || ["SCRIPT", "STYLE", "SVG"].includes(parent.tagName)) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        return node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
-      },
-    });
-    const nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    nodes.forEach((node) => {
-      const source = originalText.get(node) || node.nodeValue;
-      originalText.set(node, source);
-      node.nodeValue = source.replace(source.trim(), translateLiteral(source.trim()));
-    });
-    root.querySelectorAll?.("[title], [aria-label], [placeholder]").forEach((element) => {
-      const sources = originalAttributes.get(element) || {};
-      ["title", "aria-label", "placeholder"].forEach((attribute) => {
-        if (!element.hasAttribute(attribute)) return;
-        const source = sources[attribute] || element.getAttribute(attribute);
-        sources[attribute] = source;
-        element.setAttribute(attribute, translateLiteral(source));
-      });
-      originalAttributes.set(element, sources);
-    });
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) translateTextNode(walker.currentNode);
+    translateAttributes(root);
+    root.querySelectorAll("[title], [aria-label], [placeholder]").forEach(translateAttributes);
   }
 
   function observeLiteralTranslations() {
     const observer = new MutationObserver((mutations) => {
-      mutations.forEach((mutation) => mutation.addedNodes.forEach((node) => {
-        if (node.nodeType === Node.ELEMENT_NODE) translateNodeTree(node);
-        if (node.nodeType === Node.TEXT_NODE && node.parentElement) translateNodeTree(node.parentElement);
-      }));
+      mutations.forEach((mutation) => {
+        if (mutation.type === "attributes") translateAttributes(mutation.target);
+        if (mutation.type === "characterData") translateTextNode(mutation.target);
+        mutation.addedNodes.forEach((node) => {
+          if (node.nodeType === Node.ELEMENT_NODE) translateNodeTree(node);
+          if (node.nodeType === Node.TEXT_NODE) translateTextNode(node);
+        });
+      });
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributeFilter: translatedAttributes,
+    });
   }
 
   loadCatalog(defaultLanguage);
@@ -158,7 +175,9 @@
     const body = contentType.includes("json") ? await response.json() : await response.text();
     if (!response.ok) {
       const detail = typeof body === "object" ? body.detail : body;
-      const error = new Error(detail || `Request failed (${response.status})`);
+      const error = new Error(typeof detail === "string" && detail
+        ? translateLiteral(detail)
+        : t("error.request_failed", { status: response.status }));
       // Callers can react to the server's error type, not only to its message.
       error.status = response.status;
       if (body && typeof body === "object" && body.error) error.code = body.error;
@@ -183,7 +202,7 @@
     const options = style === "short"
       ? { month: "short", day: "numeric" }
       : { month: "short", day: "numeric", year: "numeric" };
-    return new Intl.DateTimeFormat(undefined, options).format(date);
+    return new Intl.DateTimeFormat(currentLanguage, options).format(date);
   }
 
   function formatDuration(milliseconds) {
@@ -192,9 +211,9 @@
     const hours = Math.floor(totalSeconds / 3600);
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const seconds = totalSeconds % 60;
-    if (hours) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
-    if (minutes) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
-    return `${seconds}s`;
+    if (hours) return t("duration.hours_minutes", { hours, minutes: String(minutes).padStart(2, "0") });
+    if (minutes) return t("duration.minutes_seconds", { minutes, seconds: String(seconds).padStart(2, "0") });
+    return t("duration.seconds", { seconds });
   }
 
   function formatBytes(bytes) {
@@ -214,7 +233,7 @@
     if (!region) return;
     const element = document.createElement("div");
     element.className = `toast ${type}`;
-    element.innerHTML = `<i></i><span>${escapeHTML(message)}</span>`;
+    element.innerHTML = `<i></i><span>${escapeHTML(translateLiteral(message))}</span>`;
     region.append(element);
     window.setTimeout(() => element.remove(), 4500);
   }
@@ -309,14 +328,15 @@
       document.documentElement.classList.toggle("sidebar-collapsed", collapsedOnDesktop);
       collapseToggle?.setAttribute("aria-expanded", String(!collapsedOnDesktop));
       if (collapseToggle) {
-        collapseToggle.title = collapsedOnDesktop ? "Expand sidebar" : "Minimize sidebar";
+        collapseToggle.title = t(collapsedOnDesktop ? "nav.expand_sidebar" : "nav.minimize_sidebar");
         collapseToggle.setAttribute("aria-label", collapseToggle.title);
       }
       if (brand) {
-        brand.title = collapsedOnDesktop ? "Expand sidebar" : "Meet2Notes home";
+        brand.title = t(collapsedOnDesktop ? "nav.expand_sidebar" : "brand.home");
         brand.setAttribute("aria-label", brand.title);
       }
     };
+    document.addEventListener("localmeet:languagechange", applySidebarState);
 
     const saveSidebarState = () => {
       try {
@@ -377,6 +397,7 @@
     });
     translateNodeTree(document.body);
     document.title = translateLiteral(originalDocumentTitle);
+    applyTheme(currentThemePreference);
     document.dispatchEvent(new CustomEvent("localmeet:languagechange", {
       detail: { language: currentLanguage },
     }));
@@ -395,28 +416,32 @@
 
   function bindLanguageControls() {
     populateLanguageControls();
+    applyLanguage(currentLanguage);
     const controls = document.querySelectorAll("[data-ui-language]");
     controls.forEach((control) => {
       control.addEventListener("change", async () => {
+        const previousLanguage = currentLanguage;
         const requestedLanguage = control.value;
         applyLanguage(requestedLanguage);
+        controls.forEach((select) => { select.disabled = true; });
         try {
           await api("/api/settings", {
             method: "PUT",
             body: JSON.stringify({ ui_language: requestedLanguage }),
           });
         } catch (error) {
+          applyLanguage(previousLanguage);
           toast(error.message, "error");
+        } finally {
+          controls.forEach((select) => { select.disabled = false; });
         }
       });
     });
     api("/api/settings")
       .then((preferences) => {
-        applyLanguage(preferences.ui_language || defaultLanguage);
         applyTheme(preferences.ui_theme || "system");
       })
       .catch(() => {
-        applyLanguage(defaultLanguage);
         applyTheme(document.documentElement.dataset.themePreference || "system");
       });
   }
@@ -439,7 +464,7 @@
     );
     document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
       const target = resolved === "dark" ? "light" : "dark";
-      const label = `Switch to ${target} theme`;
+      const label = t(target === "light" ? "theme.switch_light" : "theme.switch_dark");
       button.setAttribute("aria-label", label);
       button.setAttribute("title", label);
     });
@@ -564,7 +589,7 @@
     document.addEventListener("click", (event) => {
       const target = event.target.closest("[data-coming-soon]");
       if (!target) return;
-      toast(`${target.dataset.comingSoon} is planned for the next product phase.`);
+      toast(t("common.coming_soon", { feature: translateLiteral(target.dataset.comingSoon) }));
     });
   }
 
@@ -575,7 +600,7 @@
       target.disabled = true;
       try {
         await api(`/api/jobs/${target.dataset.cancelJob}/cancel`, { method: "POST" });
-        toast("Cancellation requested.");
+        toast(t("transcript.cancel_requested"));
       } catch (error) {
         toast(error.message, "error");
         target.disabled = false;
@@ -734,7 +759,7 @@
             document.querySelector("#upload-status").textContent = "Stored · queued for inspection";
             resolve(result);
           } else {
-            reject(new Error(result.detail || `Upload failed (${request.status})`));
+            reject(new Error(result.detail || t("error.upload_failed", { status: request.status })));
           }
         });
         request.addEventListener("error", () => reject(new Error("Could not reach the local server.")));
@@ -768,6 +793,7 @@
     escapeHTML,
     formatDate,
     formatLocaleDate,
+    translateLiteral,
     t,
     applyLanguage,
     formatDuration,
@@ -776,7 +802,6 @@
     subscribeJobs,
     subscribeActivity,
     toast,
-    t,
     applyTheme,
     timingLog,
     get currentLanguage() {
